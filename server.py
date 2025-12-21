@@ -1,28 +1,52 @@
 from flask import Flask, Response, jsonify
 from flask_cors import CORS
 from ultralytics import YOLO
-import requests, numpy as np, cv2, threading, time, math, json, os, traceback
+import numpy as np
+import cv2
+import threading
+import time
+import math
+import json
+import os
+import traceback
 
 # ==================================================
 # CONFIG
 # ==================================================
-PHONE_URL = "http://192.168.225.212:8080/shot.jpg"
+STREAM_URL = "http://10.246.215.219:8080/stream.mjpeg"  # Screen Stream URL
 MODEL_PATH = "best.pt"
 
-# deduplication
-CENTER_DISTANCE_THRESHOLD = 80  # pixels (conservative)
-ACTIVE_TTL = 3.0  # seconds a crack stays active if not seen
-YOLO_INTERVAL = 1.0  # seconds between inference
+CENTER_DISTANCE_THRESHOLD = 80
+ACTIVE_TTL = 3.0
+YOLO_INTERVAL = 0.7  # lower = faster (don’t go below 0.5)
 
-# persistent storage file
+# Crop values to remove DJI UI (tune once)
+CROP_TOP = 100
+CROP_BOTTOM = 800
+CROP_LEFT = 50
+CROP_RIGHT = 1200
+
 PERSIST_FILE = "cumulative_stats.json"
 
-# load YOLO
+# ==================================================
+# INIT
+# ==================================================
 model = YOLO(MODEL_PATH)
+model.fuse()
 
-# Flask
 app = Flask(__name__)
 CORS(app)
+
+lock = threading.Lock()
+
+latest_frame = None
+latest_boxes = []
+latest_masks = []
+latest_count = 0
+latest_severity = "None"
+
+active_cracks = {}
+next_crack_id = 1
 
 
 # ==================================================
@@ -30,30 +54,19 @@ CORS(app)
 # ==================================================
 def load_persistent_stats():
     if not os.path.exists(PERSIST_FILE):
-        return {
-            "total_cracks": 0,
-            "total_severe": 0,
-            "total_moderate": 0,
-            "total_minor": 0,
-        }
-    try:
-        with open(PERSIST_FILE, "r") as f:
-            return json.load(f)
-    except:
-        return {
-            "total_cracks": 0,
-            "total_severe": 0,
-            "total_moderate": 0,
-            "total_minor": 0,
-        }
-
-
-def save_persistent_stats():
-    with open(PERSIST_FILE, "w") as f:
-        json.dump(persistent_stats, f)
+        return dict(total_cracks=0, total_severe=0, total_moderate=0, total_minor=0)
+    with open(PERSIST_FILE, "r") as f:
+        return json.load(f)
 
 
 persistent_stats = load_persistent_stats()
+
+
+def save_persistent_stats():
+    tmp = PERSIST_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(persistent_stats, f)
+    os.replace(tmp, PERSIST_FILE)
 
 
 def update_totals(sev):
@@ -64,255 +77,203 @@ def update_totals(sev):
         persistent_stats["total_moderate"] += 1
     else:
         persistent_stats["total_minor"] += 1
-
     save_persistent_stats()
 
 
 # ==================================================
-# SHARED STATE (current session)
+# CAPTURE THREAD (SCREEN STREAM)
 # ==================================================
-latest_boxes = []
-latest_masks = []
-latest_count = 0
-latest_severity = "None"
+cap = cv2.VideoCapture(STREAM_URL)
 
-active_cracks = {}  # id: info
-next_crack_id = 1
 
-lock = threading.Lock()
+def capture_thread():
+    global latest_frame
+    print("CAPTURE THREAD STARTED ✓")
+
+    if not cap.isOpened():
+        print("❌ Cannot open Screen Stream")
+        return
+
+    while True:
+        ret, frame = cap.read()
+        if ret:
+            # Crop DJI UI
+            frame = frame[CROP_TOP:CROP_BOTTOM, CROP_LEFT:CROP_RIGHT]
+            with lock:
+                latest_frame = frame
+        else:
+            time.sleep(0.05)
 
 
 # ==================================================
 # HELPERS
 # ==================================================
-def get_frame():
-    try:
-        data = requests.get(PHONE_URL, timeout=1).content
-        arr = np.frombuffer(data, dtype=np.uint8)
-        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        return frame
-    except:
-        return None
-
-
 def classify_severity(area):
     if area < 1500:
         return "Minor"
     elif area < 5000:
         return "Moderate"
-    else:
-        return "Severe"
+    return "Severe"
 
 
-def mask_to_bbox(mask, frame_shape):
-    h, w = frame_shape[:2]
-    mask_resized = cv2.resize(mask, (w, h))
-    bin_mask = (mask_resized > 0.5).astype(np.uint8)
-
+def mask_to_bbox(mask):
+    bin_mask = (mask > 0.5).astype(np.uint8)
     ys, xs = np.where(bin_mask == 1)
     if len(xs) == 0:
         return None
 
     x1, x2 = xs.min(), xs.max()
     y1, y2 = ys.min(), ys.max()
-    wbox = max(1, x2 - x1)
-    hbox = max(1, y2 - y1)
-    cx = (x1 + x2) // 2
-    cy = (y1 + y2) // 2
+    w, h = max(1, x2 - x1), max(1, y2 - y1)
+    cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
     area = int(bin_mask.sum())
 
-    return {
-        "x": int(x1),
-        "y": int(y1),
-        "w": int(wbox),
-        "h": int(hbox),
-        "cx": int(cx),
-        "cy": int(cy),
-        "area": area,
-        "mask": bin_mask,
-    }
+    return x1, y1, w, h, cx, cy, area, bin_mask
 
 
-def center_distance(c1, c2):
-    return math.hypot(c1[0] - c2[0], c1[1] - c2[1])
+def center_distance(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
 def clean_old_cracks(now):
-    remove_ids = []
-    for cid, info in active_cracks.items():
-        if now - info["last_seen"] > ACTIVE_TTL:
-            remove_ids.append(cid)
-    for cid in remove_ids:
-        del active_cracks[cid]
+    for cid in list(active_cracks.keys()):
+        if now - active_cracks[cid]["last_seen"] > ACTIVE_TTL:
+            del active_cracks[cid]
 
 
 # ==================================================
-# YOLO THREAD (segmentation + tracking + persistence)
+# YOLO THREAD
 # ==================================================
 def yolo_thread():
-    global latest_boxes, latest_masks, latest_count, latest_severity
-    global next_crack_id, active_cracks
-
+    global latest_boxes, latest_masks, latest_count, latest_severity, next_crack_id
     print("YOLO THREAD STARTED ✓")
 
     while True:
-        frame = get_frame()
+        with lock:
+            frame = None if latest_frame is None else latest_frame.copy()
+
         if frame is None:
-            time.sleep(0.1)
+            time.sleep(0.05)
             continue
 
         try:
-            results = model(frame, conf=0.3, show=False)
+            results = model(frame, conf=0.3)
         except:
             traceback.print_exc()
             time.sleep(YOLO_INTERVAL)
             continue
 
         r = results[0]
-        masks = r.masks.data.cpu().numpy() if r.masks is not None else []
-
+        masks = r.masks.data.cpu().numpy() if r.masks else []
         now = time.time()
 
-        # convert masks → bbox + center
         detections = []
         for mask in masks:
-            info = mask_to_bbox(mask, frame.shape)
-            if info is None:
-                continue
-            sev = classify_severity(info["area"])
-            info["severity"] = sev
-            detections.append(info)
+            out = mask_to_bbox(mask)
+            if out:
+                x, y, w, h, cx, cy, area, bin_mask = out
+                detections.append(
+                    (x, y, w, h, cx, cy, classify_severity(area), bin_mask)
+                )
 
         with lock:
             clean_old_cracks(now)
 
-            for det in detections:
-                dc = (det["cx"], det["cy"])
-                matched_id = None
-                best_dist = 1e9
-
+            for x, y, w, h, cx, cy, sev, bin_mask in detections:
+                best_id, best_dist = None, 1e9
                 for cid, info in active_cracks.items():
-                    dist = center_distance(dc, info["center"])
-                    if dist < best_dist:
-                        best_dist = dist
-                        best_id = cid
+                    d = center_distance((cx, cy), info["center"])
+                    if d < best_dist:
+                        best_dist, best_id = d, cid
 
-                if best_dist <= CENTER_DISTANCE_THRESHOLD:
-                    matched_id = best_id
-
-                if matched_id is not None:
-                    # update existing
-                    info = active_cracks[matched_id]
-                    info["center"] = dc
-                    info["bbox"] = (det["x"], det["y"], det["w"], det["h"])
-                    info["mask"] = det["mask"]
-                    info["last_seen"] = now
-
-                    # severity: keep worst
-                    order = {"Minor": 1, "Moderate": 2, "Severe": 3}
-                    if order[det["severity"]] > order[info["severity"]]:
-                        info["severity"] = det["severity"]
-
+                if best_dist <= CENTER_DISTANCE_THRESHOLD and best_id:
+                    info = active_cracks[best_id]
+                    info.update(
+                        {
+                            "center": (cx, cy),
+                            "bbox": (x, y, w, h),
+                            "mask": bin_mask,
+                            "last_seen": now,
+                        }
+                    )
                 else:
-                    # NEW CRACK
-                    cid = next_crack_id
-                    next_crack_id += 1
-
-                    active_cracks[cid] = {
-                        "center": dc,
-                        "bbox": (det["x"], det["y"], det["w"], det["h"]),
-                        "mask": det["mask"],
-                        "severity": det["severity"],
+                    active_cracks[next_crack_id] = {
+                        "center": (cx, cy),
+                        "bbox": (x, y, w, h),
+                        "mask": bin_mask,
+                        "severity": sev,
                         "last_seen": now,
                     }
+                    update_totals(sev)
+                    next_crack_id += 1
 
-                    # persistent update
-                    update_totals(det["severity"])
-
-            # update latest for UI stream
-            boxes = []
-            masks_out = []
-            worst_sev = "None"
+            latest_boxes, latest_masks = [], []
+            worst = "None"
 
             for cid, info in active_cracks.items():
                 x, y, w, h = info["bbox"]
                 sev = info["severity"]
-                boxes.append(
+                latest_boxes.append(
                     {"id": cid, "x": x, "y": y, "w": w, "h": h, "severity": sev}
                 )
-                masks_out.append(info["mask"])
-
+                latest_masks.append(info["mask"])
                 if sev == "Severe":
-                    worst_sev = "Severe"
-                elif sev == "Moderate" and worst_sev != "Severe":
-                    worst_sev = "Moderate"
-                elif sev == "Minor" and worst_sev not in ["Moderate", "Severe"]:
-                    worst_sev = "Minor"
+                    worst = "Severe"
+                elif sev == "Moderate" and worst != "Severe":
+                    worst = "Moderate"
+                elif sev == "Minor" and worst == "None":
+                    worst = "Minor"
 
-            latest_boxes = boxes
-            latest_masks = masks_out
-            latest_count = len(boxes)
-            latest_severity = worst_sev
+            latest_count = len(latest_boxes)
+            latest_severity = worst
 
         time.sleep(YOLO_INTERVAL)
 
 
-# start thread
-threading.Thread(target=yolo_thread, daemon=True).start()
-
-
 # ==================================================
-# STREAM LOOP
+# STREAM
 # ==================================================
 def stream():
-    global latest_boxes, latest_masks
-
     while True:
-        frame = get_frame()
+        with lock:
+            frame = None if latest_frame is None else latest_frame.copy()
+            boxes = list(latest_boxes)
+            masks = list(latest_masks)
+
         if frame is None:
             continue
 
-        with lock:
-            for idx, b in enumerate(latest_boxes):
-                x, y, w, h = b["x"], b["y"], b["w"], b["h"]
-                sev = b["severity"]
+        for i, b in enumerate(boxes):
+            x, y, w, h = b["x"], b["y"], b["w"], b["h"]
+            sev = b["severity"]
+            color = (
+                (0, 0, 255)
+                if sev == "Severe"
+                else (0, 255, 255) if sev == "Moderate" else (0, 255, 0)
+            )
 
-                # severity color
-                if sev == "Severe":
-                    color = (0, 0, 255)
-                elif sev == "Moderate":
-                    color = (0, 255, 255)
-                else:
-                    color = (0, 255, 0)
+            cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
+            cv2.putText(frame, sev, (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
 
-                # bounding box
-                cv2.rectangle(frame, (x, y), (x + w, y + h), color, 2)
-                cv2.putText(
-                    frame, f"{sev}", (x, y - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2
+            if i < len(masks):
+                mask = cv2.resize(masks[i], (frame.shape[1], frame.shape[0]))
+                frame[mask == 1] = cv2.addWeighted(
+                    frame[mask == 1], 0.7, np.full_like(frame[mask == 1], color), 0.3, 0
                 )
 
-                # segmentation overlay
-                if idx < len(latest_masks) and latest_masks[idx] is not None:
-                    mask_bin = latest_masks[idx]
-                    mask_resized = cv2.resize(
-                        mask_bin.astype(np.uint8), (frame.shape[1], frame.shape[0])
-                    )
-                    colored = np.zeros_like(frame)
-                    colored[:] = color
-                    alpha = 0.28
-                    frame = np.where(
-                        mask_resized[..., None] == 1,
-                        cv2.addWeighted(frame, 1 - alpha, colored, alpha, 0),
-                        frame,
-                    )
-
-        ret, jpeg = cv2.imencode(".jpg", frame)
-        if not ret:
-            continue
-
-        yield (
-            b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg.tobytes() + b"\r\n"
+        # FPS overlay
+        cv2.putText(
+            frame,
+            f"FPS ~ {int(1/YOLO_INTERVAL)}",
+            (20, 40),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1,
+            (0, 255, 0),
+            2,
         )
+
+        _, jpeg = cv2.imencode(".jpg", frame)
+        yield b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg.tobytes() + b"\r\n"
 
 
 # ==================================================
@@ -325,22 +286,21 @@ def video_feed():
 
 @app.route("/info")
 def info():
-    with lock:
-        return jsonify(
-            {
-                "current_count": latest_count,
-                "current_severity": latest_severity,
-                "total_cracks": persistent_stats["total_cracks"],
-                "total_severe": persistent_stats["total_severe"],
-                "total_moderate": persistent_stats["total_moderate"],
-                "total_minor": persistent_stats["total_minor"],
-            }
-        )
+    return jsonify(
+        {
+            "current_count": latest_count,
+            "current_severity": latest_severity,
+            **persistent_stats,
+        }
+    )
 
 
 # ==================================================
 # START
 # ==================================================
+threading.Thread(target=capture_thread, daemon=True).start()
+threading.Thread(target=yolo_thread, daemon=True).start()
+
 if __name__ == "__main__":
     print("Server running on port 5000")
     app.run("0.0.0.0", 5000, threaded=True)
