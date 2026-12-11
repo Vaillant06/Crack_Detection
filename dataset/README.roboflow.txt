@@ -1,8 +1,8 @@
 
-road crack - v1 2025-11-20 10:49am
+road crack - v2 Crack_Detection_v3
 ==============================
 
-This dataset was exported via roboflow.com on November 20, 2025 at 5:27 AM GMT
+This dataset was exported via roboflow.com on December 11, 2026 at 9:40 AM GMT
 
 Roboflow is an end-to-end computer vision platform that helps you
 * collaborate with your team on computer vision projects
@@ -17,7 +17,7 @@ visit https://github.com/roboflow/notebooks
 
 To find over 100k other datasets and pre-trained models, visit https://universe.roboflow.com
 
-The dataset includes 10441 images.
+The dataset includes 11275 images.
 Crack are annotated in YOLOv8 format.
 
 The following pre-processing was applied to each image:
