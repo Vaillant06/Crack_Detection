@@ -2,6 +2,14 @@
 
 WallSpect uses a YOLOv8 segmentation model to detect cracks, draw masks and boxes, and count tracked cracks in a live camera feed. The live camera source is an Android phone running IP Webcam. The laptop runs inference and serves the dashboard.
 
+## How to use it
+
+1. Install the dependencies and use the dataset in the YOLO segmentation layout described below.
+2. Train or provide a trained checkpoint. The GPU live server expects `runs/segment/crack_yolov8s_gpu/weights/best.pt`; if you train with the CPU profile instead, change `MODEL_PATH` in `live_detection/backend/server.py` to the resulting `runs/segment/crack_yolov8n_cpu/weights/best.pt`.
+3. For live inspection, start IP Webcam on an Android phone, run the server with its video URL, and open the dashboard on the laptop. Use the dashboard to view masks and boxes, watch current and cumulative tracked counts, then save or reset a session.
+
+See the setup, training, sample testing, and live detection sections below for commands.
+
 ## Project layout
 
 ```text
@@ -101,3 +109,15 @@ Saved history persists across server restarts. The live unsaved count is held in
 ## Dependencies
 
 The project uses Ultralytics YOLO, OpenCV, NumPy, and PyYAML. Live detection uses Python's standard HTTP server and does not require a separate web framework.
+
+## About Me
+
+I'm Sreenath, the creator of WallSpect. I built this project to apply computer vision to real-time wall crack detection and segmentation using YOLOv8 and OpenCV.
+
+## Copyright and third-party licenses
+
+Copyright © 2026 Sreenath for the original WallSpect code and interface. This repository does not currently include a project-wide license for that original work, so the third-party licenses below should not be taken as permission to reuse or redistribute the entire project.
+
+The dataset is from the [Roboflow Road Crack dataset, version 2](https://universe.roboflow.com/crackdetection-w7ro4/road-crack-b7kdg-0l2wu/dataset/2), identified in `dataset/data.yaml` as licensed under [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/). Reusers should credit the dataset source and link to the license.
+
+The project uses Ultralytics YOLOv8 and its pretrained weights. Ultralytics lists [AGPL-3.0 and Enterprise licensing options](https://www.ultralytics.com/license); review the applicable terms before redistributing or deploying this project. OpenCV and the other dependencies retain their own licenses.
