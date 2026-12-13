@@ -12,9 +12,6 @@ runs/
 *.onnx
 *.zip
 
-# JSON File
-cumulative_stats.json
-
 # Python cache
 __pycache__/
 *.pyc
@@ -26,3 +23,9 @@ __pycache__/
 venv/
 .venv/
 env/
+
+# test folder
+sample_test_images/
+
+# models
+yolo_models/
