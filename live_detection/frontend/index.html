@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/style.css">
+  <title>Wallspect</title>
+</head>
+
+<body>
+  <header><h1>WallSpeact - Live Wall Crack Detection and Segmentation</h1></header>
+  <main>
+    <section class="layout">
+      <div class="video-panel">
+        <img src="/stream" alt="Live camera stream with crack masks and boxes">
+      </div>
+      <aside class="side-panel">
+        <div class="card current">
+          <span class="label">Cracks in current frame</span>
+          <strong class="value" id="current">—</strong>
+        </div>
+        <div class="card cumulative">
+          <span class="label">Cumulative cracks this session</span>
+          <strong class="value" id="cumulative">0</strong>
+        </div>
+        <button class="save" id="save">Save session</button>
+        <button class="reset" id="reset">Reset session</button>
+        <p class="save-status" id="save-status" aria-live="polite"></p>
+      </aside>
+    </section>
+
+    <section class="history">
+      <h2>Saved session history</h2>
+      <table>
+        <thead><tr><th>Session ID</th><th>Timestamp</th><th>Total cracks</th></tr></thead>
+        <tbody id="history-body"><tr><td class="empty" colspan="3">No saved sessions yet</td></tr></tbody>
+      </table>
+    </section>
+  </main>
+  <footer>Crack Detection Project · YOLOv8 segmentation · OpenCV · Live wall-surface crack monitoring</footer>
+
+  <script src="/script.js" defer></script>
+</body>
+</html>
