@@ -22,6 +22,7 @@ except (FileNotFoundError, json.JSONDecodeError):
 data = {
     "input": None, "sequence": 0, "jpeg": None, "current": 0, "total": 0,
     "seen": set(), "session": 1, "active": False, "started_at": None,
+    "ended_at": None, "duration_minutes": None,
 }
 lock = threading.Lock()
 settings = {
@@ -160,6 +161,8 @@ class Handler(BaseHTTPRequestHandler):
                     "cumulative": data["total"],
                     "active": data["active"],
                     "started_at": data["started_at"],
+                    "ended_at": data["ended_at"],
+                    "duration_minutes": data["duration_minutes"],
                 }
             send_json(self, counts)
         elif self.path == "/history":
@@ -231,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
                 data["session"] += 1
                 data["active"] = True
                 data["started_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                data["ended_at"] = None
+                data["duration_minutes"] = None
                 started_at = data["started_at"]
             send_json(self, {"active": True, "started_at": started_at})
             return
@@ -240,10 +245,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not data["active"]:
                     self.send_error(409, "Start a session before resetting it")
                     return
+                ended_at = datetime.now().astimezone()
+                started_at = datetime.fromisoformat(data["started_at"])
+                duration_minutes = round((ended_at - started_at).total_seconds() / 60, 2)
                 data["total"] = 0
                 data["seen"].clear()
                 data["session"] += 1
-            send_json(self, {"cumulative": 0})
+                data["active"] = False
+                data["started_at"] = None
+                data["ended_at"] = ended_at.isoformat(timespec="seconds")
+                data["duration_minutes"] = duration_minutes
+                ended_at_text = data["ended_at"]
+            send_json(self, {
+                "cumulative": 0,
+                "ended_at": ended_at_text,
+                "duration_minutes": duration_minutes,
+            })
             return
 
         if self.path == "/save-session":
@@ -266,6 +283,8 @@ class Handler(BaseHTTPRequestHandler):
                 data["session"] += 1
                 data["active"] = False
                 data["started_at"] = None
+                data["ended_at"] = session["end_time"]
+                data["duration_minutes"] = session["duration_minutes"]
                 temporary_file = HISTORY_PATH.with_suffix(".tmp")
                 temporary_file.write_text(json.dumps(history, indent=2))
                 temporary_file.replace(HISTORY_PATH)

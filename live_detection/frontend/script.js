@@ -94,7 +94,11 @@ async function updateCounts() {
       const elapsedMinutes = Math.max(0, Date.now() - new Date(counts.started_at).getTime()) / 60000;
       durationValue.textContent = `${elapsedMinutes.toFixed(2)} min`;
       sessionStatus.textContent = `Running · started ${formatTimestamp(counts.started_at)}`;
+    } else if (counts.ended_at) {
+      durationValue.textContent = `${Number(counts.duration_minutes).toFixed(2)} min`;
+      sessionStatus.textContent = `Stopped · ended ${formatTimestamp(counts.ended_at)}`;
     } else {
+      durationValue.textContent = "0.00 min";
       sessionStatus.textContent = "Session not started";
     }
   } catch (_) {
@@ -162,13 +166,13 @@ saveButton.addEventListener("click", async () => {
 });
 
 resetButton.addEventListener("click", async () => {
-  if (!window.confirm("Reset the cumulative count without saving it to history?")) return;
+  if (!window.confirm("Stop the active session and reset its count without saving it to history?")) return;
   resetButton.disabled = true;
   try {
     const response = await fetch("/reset-session", { method: "POST" });
     if (!response.ok) throw new Error(await response.text());
     cumulativeCount.textContent = "0";
-    saveStatus.textContent = "Count reset. Session remains active.";
+    saveStatus.textContent = "Session stopped and count reset. No history entry was saved.";
     await updateCounts();
   } catch (error) {
     saveStatus.textContent = `Could not reset session: ${error.message}`;

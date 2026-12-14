@@ -103,7 +103,7 @@ The server loads `runs/segment/crack_yolov8s_gpu/weights/best.pt`, annotates the
 - Click **Start session** to begin cumulative counting and record the start time. Live detections remain visible before a session starts.
 - **Cumulative cracks this session** counts distinct tracker IDs observed after the start click. It is an estimate; if tracking loses and reacquires a crack, it can be counted again.
 - **Save and stop session** records the session ID, start time, stop time, duration in minutes, and total crack count in `live_detection/backend/session_history.json`, then stops counting.
-- **Reset session** clears the active cumulative count without saving a history entry. The session timer continues.
+- **Reset session** stops the active session, clears its cumulative count, and stops the timer without saving a history entry. Start a new session to resume counting.
 
 Saved history persists across server restarts. An active session and its unsaved count are held in memory and reset when the server restarts.
 
