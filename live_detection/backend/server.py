@@ -29,7 +29,7 @@ settings = {
     "confidence": 0.5,
     "show_boxes": True,
     "show_masks": True,
-    "show_confidence": False,
+    "show_confidence": True,
     "show_ids": True,
 }
 
