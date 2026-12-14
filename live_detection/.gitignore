@@ -1,0 +1,17 @@
+# Python bytecode and temporary files
+__pycache__/
+*.py[cod]
+*.tmp
+
+# Runtime session history
+backend/session_history.json
+
+# Node / React / Vite build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# Keep frontend dependency manifests tracked despite root *.json rule
+!frontend/package.json
+!frontend/package-lock.json
