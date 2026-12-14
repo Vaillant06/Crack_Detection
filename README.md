@@ -95,16 +95,17 @@ python test_model.py
    ```
 4. Open `http://localhost:8000` in a browser on the laptop.
 
-The server loads `runs/segment/crack_yolov8s_gpu/weights/best.pt`, annotates the camera feed with segmentation masks and boxes, and updates the dashboard counters. Use `--imgsz 384` for faster inference or a larger value for more image detail; the default is 512. `--width` controls the maximum frame width sent to inference and defaults to 640.
+The server loads `runs/segment/crack_yolov8s_gpu/weights/best.pt`, annotates the camera feed with segmentation masks and boxes, and updates the dashboard counters. Use the gear button in the upper-right corner to adjust the confidence threshold and choose whether to show boxes, masks, confidence values, and crack IDs. Use `--imgsz 384` for faster inference or a larger value for more image detail; the default is 512. `--width` controls the maximum frame width sent to inference and defaults to 640.
 
 ### Dashboard counters and session history
 
 - **Cracks in current frame** shows detections in the latest processed frame.
-- **Cumulative cracks this session** counts distinct tracker IDs observed since the last save or reset. It is an estimate; if tracking loses and reacquires a crack, it can be counted again.
-- **Save session** writes the count and local timestamp to `live_detection/backend/session_history.json`, then resets the cumulative counter.
-- **Reset session** clears the current count without saving a history entry.
+- Click **Start session** to begin cumulative counting and record the start time. Live detections remain visible before a session starts.
+- **Cumulative cracks this session** counts distinct tracker IDs observed after the start click. It is an estimate; if tracking loses and reacquires a crack, it can be counted again.
+- **Save and stop session** records the session ID, start time, stop time, duration in minutes, and total crack count in `live_detection/backend/session_history.json`, then stops counting.
+- **Reset session** clears the active cumulative count without saving a history entry. The session timer continues.
 
-Saved history persists across server restarts. The live unsaved count is held in memory and resets when the server restarts.
+Saved history persists across server restarts. An active session and its unsaved count are held in memory and reset when the server restarts.
 
 ## Dependencies
 
