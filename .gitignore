@@ -1,20 +1,21 @@
 # Ignore dataset images
-dataset/train/
-dataset/valid/
-dataset/test/
+model_train_test/dataset/train/
+model_train_test/dataset/valid/
+model_train_test/dataset/test/
 
-# Ignore YOLO runs
-runs/
+# Ignore YOLO runs and sample assets
+model_train_test/runs/
+model_train_test/sample_test_images/
+model_train_test/yolo_models/
 
-# Ignore model weights
-*.pt
+# Ignore model weights and archives
 *.pth
 *.onnx
 *.zip
 
 # Python cache
 __pycache__/
-*.pyc
+*.py[cod]
 
 # VSCode
 .vscode/
@@ -24,11 +25,16 @@ venv/
 .venv/
 env/
 
-# test folder
-sample_test_images/
-
-# models
-yolo_models/
-
-# session history
+# Session history and JSON files (except package manifests)
 *.json
+!static_detection/frontend/package.json
+!static_detection/frontend/package-lock.json
+!live_detection/frontend/package.json
+!live_detection/frontend/package-lock.json
+
+# React build and generated upload outputs
+static_detection/frontend/node_modules/
+static_detection/frontend/dist/
+static_detection/results/*
+live_detection/frontend/node_modules/
+live_detection/frontend/dist/

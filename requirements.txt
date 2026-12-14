@@ -2,3 +2,7 @@ ultralytics
 opencv-python
 numpy
 pyyaml
+fastapi
+uvicorn[standard]
+python-multipart
+imageio-ffmpeg
