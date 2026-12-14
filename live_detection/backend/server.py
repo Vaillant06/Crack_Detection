@@ -19,8 +19,18 @@ try:
     history = json.loads(HISTORY_PATH.read_text())
 except (FileNotFoundError, json.JSONDecodeError):
     history = []
-data = {"input": None, "sequence": 0, "jpeg": None, "current": 0, "total": 0, "seen": set(), "session": 1}
+data = {
+    "input": None, "sequence": 0, "jpeg": None, "current": 0, "total": 0,
+    "seen": set(), "session": 1, "active": False, "started_at": None,
+}
 lock = threading.Lock()
+settings = {
+    "confidence": 0.5,
+    "show_boxes": True,
+    "show_masks": True,
+    "show_confidence": False,
+    "show_ids": True,
+}
 
 
 def capture(source):
@@ -49,6 +59,7 @@ def detect(model, imgsz, max_width):
         with lock:
             frame, sequence = data["input"], data["sequence"]
             session = data["session"]
+            current_settings = settings.copy()
         if frame is None or sequence == last_sequence:
             time.sleep(0.005)
             continue
@@ -59,11 +70,47 @@ def detect(model, imgsz, max_width):
             frame = cv2.resize(frame, (max_width, round(height * max_width / width)))
 
         result = model.track(
-            frame, imgsz=imgsz, conf=0.5, persist=True, tracker="bytetrack.yaml", verbose=False
+            frame,
+            imgsz=imgsz,
+            conf=current_settings["confidence"],
+            persist=True,
+            tracker="bytetrack.yaml",
+            verbose=False,
         )[0]
         count = len(result.boxes) if result.boxes is not None else 0
+        annotated = result.plot(
+            masks=current_settings["show_masks"],
+            boxes=current_settings["show_boxes"],
+            labels=False,
+            conf=False,
+        )
+        if result.boxes is not None and len(result.boxes):
+            boxes = result.boxes.cpu()
+            ids = boxes.id.tolist() if boxes.id is not None else [None] * len(boxes)
+            for coords, class_id, score, track_id in zip(
+                boxes.xyxy.tolist(), boxes.cls.tolist(), boxes.conf.tolist(), ids
+            ):
+                name = result.names[int(class_id)]
+                parts = [name]
+                if current_settings["show_ids"] and track_id is not None:
+                    parts.append(f"ID {int(track_id)}")
+                if current_settings["show_confidence"]:
+                    parts.append(f"{score:.2f}")
+                label = " · ".join(parts)
+                x1, y1 = int(coords[0]), int(coords[1])
+                (label_width, label_height), baseline = cv2.getTextSize(
+                    label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1
+                )
+                top = max(0, y1 - label_height - baseline - 6)
+                cv2.rectangle(
+                    annotated, (x1, top), (x1 + label_width + 8, y1), (37, 99, 235), -1
+                )
+                cv2.putText(
+                    annotated, label, (x1 + 4, y1 - baseline - 2),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA,
+                )
         encoded_ok, encoded = cv2.imencode(
-            ".jpg", result.plot(masks=True, boxes=True), [cv2.IMWRITE_JPEG_QUALITY, 75]
+            ".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 75]
         )
         if not encoded_ok:
             continue
@@ -71,7 +118,7 @@ def detect(model, imgsz, max_width):
         with lock:
             data["jpeg"] = encoded.tobytes()
             data["current"] = count
-            if session == data["session"] and result.boxes is not None and result.boxes.id is not None:
+            if data["active"] and session == data["session"] and result.boxes is not None and result.boxes.id is not None:
                 new_ids = {int(value) for value in result.boxes.id.tolist()} - data["seen"]
                 data["seen"].update(new_ids)
                 data["total"] += len(new_ids)
@@ -108,12 +155,21 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(asset)
         elif self.path == "/status":
             with lock:
-                counts = {"current": data["current"], "cumulative": data["total"]}
+                counts = {
+                    "current": data["current"],
+                    "cumulative": data["total"],
+                    "active": data["active"],
+                    "started_at": data["started_at"],
+                }
             send_json(self, counts)
         elif self.path == "/history":
             with lock:
                 rows = list(history)
             send_json(self, rows)
+        elif self.path == "/settings":
+            with lock:
+                current_settings = settings.copy()
+            send_json(self, current_settings)
         elif self.path == "/stream":
             self.send_response(200)
             self.send_header("Cache-Control", "no-store")
@@ -133,8 +189,57 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.path == "/settings":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                values = json.loads(self.rfile.read(size))
+                confidence = float(values["confidence"])
+                show_boxes = values["show_boxes"]
+                show_masks = values["show_masks"]
+                show_confidence = values["show_confidence"]
+                show_ids = values["show_ids"]
+                if (
+                    not 0 <= confidence <= 1
+                    or not all(isinstance(value, bool) for value in (
+                        show_boxes, show_masks, show_confidence, show_ids
+                    ))
+                ):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                self.send_error(400, "Invalid inference settings")
+                return
+
+            with lock:
+                settings.update({
+                    "confidence": confidence,
+                    "show_boxes": show_boxes,
+                    "show_masks": show_masks,
+                    "show_confidence": show_confidence,
+                    "show_ids": show_ids,
+                })
+                current_settings = settings.copy()
+            send_json(self, current_settings)
+            return
+
+        if self.path == "/start-session":
+            with lock:
+                if data["active"]:
+                    self.send_error(409, "A session is already running")
+                    return
+                data["total"] = 0
+                data["seen"].clear()
+                data["session"] += 1
+                data["active"] = True
+                data["started_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                started_at = data["started_at"]
+            send_json(self, {"active": True, "started_at": started_at})
+            return
+
         if self.path == "/reset-session":
             with lock:
+                if not data["active"]:
+                    self.send_error(409, "Start a session before resetting it")
+                    return
                 data["total"] = 0
                 data["seen"].clear()
                 data["session"] += 1
@@ -143,15 +248,24 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/save-session":
             with lock:
+                if not data["active"]:
+                    self.send_error(409, "Start a session before saving it")
+                    return
+                ended_at = datetime.now().astimezone()
+                started_at = datetime.fromisoformat(data["started_at"])
                 session = {
                     "session_id": history[-1]["session_id"] + 1 if history else 1,
-                    "timestamp": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S"),
+                    "start_time": data["started_at"],
+                    "end_time": ended_at.isoformat(timespec="seconds"),
+                    "duration_minutes": round((ended_at - started_at).total_seconds() / 60, 2),
                     "total_cracks": data["total"],
                 }
                 history.append(session)
                 data["total"] = 0
                 data["seen"].clear()
                 data["session"] += 1
+                data["active"] = False
+                data["started_at"] = None
                 temporary_file = HISTORY_PATH.with_suffix(".tmp")
                 temporary_file.write_text(json.dumps(history, indent=2))
                 temporary_file.replace(HISTORY_PATH)
