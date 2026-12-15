@@ -16,6 +16,9 @@ This checkpoint lives in the project root, outside the `static_detection/` folde
 
 ```text
 static_detection/
+├── .dockerignore              # Excludes local caches, node_modules, dist, and results
+├── Dockerfile                 # Multi-stage React + FastAPI image build
+├── docker-compose.yml         # Single-command container setup
 ├── backend/
 │   ├── __init__.py
 │   └── app.py                 # FastAPI API and model inference
@@ -35,6 +38,30 @@ static_detection/
 ```
 
 `results/` is created automatically if it does not exist. Old results are removed when another file is processed if they are more than 24 hours old.
+
+## Deploy with Docker (`static_detection/` only)
+
+All Docker configuration lives inside `static_detection/`, so you can deploy from this folder alone. By default, the `Dockerfile` builds the React frontend, installs CPU PyTorch + FastAPI dependencies, and downloads `crack_yolov8s_gpu_best.pt` from GitHub LFS (`MODEL_URL`).
+
+Build and run with Docker Compose from inside `static_detection/`:
+
+```bash
+cd static_detection
+docker compose up -d --build
+```
+
+Or build and run with `docker` directly:
+
+```bash
+cd static_detection
+docker build -t wallspect-static .
+docker run -d -p 8000:8000 --name wallspect-static wallspect-static
+```
+
+Open [http://localhost:8000](http://localhost:8000).
+
+- To bind-mount a local checkpoint instead of downloading during build, pass `--build-arg MODEL_URL=""` and mount your `.pt` file at runtime with `-v /path/to/crack_yolov8s_gpu_best.pt:/app/crack_yolov8s_gpu_best.pt:ro` (or set `-e MODEL_PATH=/path/inside/container.pt`).
+- To install CUDA PyTorch wheels instead of CPU wheels, pass `--build-arg TORCH_INDEX_URL=https://pypi.org/simple`.
 
 ## Requirements
 

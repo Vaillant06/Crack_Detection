@@ -1,4 +1,5 @@
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -22,7 +23,7 @@ except ImportError:
 APP_DIR = Path(__file__).resolve().parent
 UPLOAD_APP_DIR = APP_DIR.parent
 PROJECT_ROOT = UPLOAD_APP_DIR.parent
-MODEL_PATH = PROJECT_ROOT / "crack_yolov8s_gpu_best.pt"
+MODEL_PATH = Path(os.environ.get("MODEL_PATH") or (PROJECT_ROOT / "crack_yolov8s_gpu_best.pt"))
 DIST_DIR = UPLOAD_APP_DIR / "frontend" / "dist"
 RESULTS_DIR = UPLOAD_APP_DIR / "results"
 RESULTS_DIR.mkdir(exist_ok=True)

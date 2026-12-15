@@ -16,6 +16,9 @@ See the setup, training, sample testing, static detection, and live detection se
 Crack_Detection/
 ├── crack_yolov8s_gpu_best.pt        # shared checkpoint used by static_detection, live_detection, and model_train_test
 ├── static_detection/                # React + FastAPI image/video upload app
+│   ├── .dockerignore
+│   ├── Dockerfile
+│   ├── docker-compose.yml
 │   ├── README.md
 │   ├── backend/
 │   │   └── app.py
@@ -128,7 +131,16 @@ cd ../..
 uvicorn static_detection.backend.app:app --host 0.0.0.0 --port 8000
 ```
 
-Open `http://localhost:8000`. During frontend development, run `uvicorn static_detection.backend.app:app --reload` in one terminal and `npm run dev` from `static_detection/frontend` in another; Vite serves the React app and proxies `/api` and `/results` requests to port 8000. See [static_detection/README.md](static_detection/README.md) for the upload app's complete folder structure and details.
+Open `http://localhost:8000`. During frontend development, run `uvicorn static_detection.backend.app:app --reload` in one terminal and `npm run dev` from `static_detection/frontend` in another; Vite serves the React app and proxies `/api` and `/results` requests to port 8000.
+
+Or deploy `static_detection/` as a standalone Docker container from inside `static_detection/`:
+
+```bash
+cd static_detection
+docker compose up -d --build
+```
+
+See [static_detection/README.md](static_detection/README.md) for the upload app's complete folder structure, Docker build options (`MODEL_URL`, `MODEL_PATH`, `TORCH_INDEX_URL`), and usage details.
 
 ## Live camera detection with IP Webcam
 

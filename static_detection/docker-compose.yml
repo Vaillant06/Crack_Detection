@@ -1,0 +1,15 @@
+services:
+  static-detection:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      - PORT=8000
+    volumes:
+      - static_results:/app/static_detection/results
+    restart: unless-stopped
+
+volumes:
+  static_results:
