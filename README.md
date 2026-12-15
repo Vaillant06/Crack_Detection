@@ -2,9 +2,11 @@
 
 WallSpect uses a YOLOv8 segmentation model to detect cracks, draw masks and boxes, and count cracks in images, videos, or a live camera feed. The upload application and live camera application are separate deployments.
 
+**Try the hosted upload app:** [https://wallspect.onrender.com/](https://wallspect.onrender.com/) *(runs `static_detection/` on Render; if the free instance has spun down after inactivity, the first request may take ~1 minute to wake up).*
+
 ## How to use it
 
-1. Install the dependencies and use the dataset in the YOLO segmentation layout described below.
+1. Try the deployed image and video upload app directly at [https://wallspect.onrender.com/](https://wallspect.onrender.com/), or run either app locally using the setup below.
 2. Train or provide a checkpoint. Both `static_detection/` and `live_detection/` load `crack_yolov8s_gpu_best.pt` from the project root by default. To change a model, update that app's `MODEL_PATH` constant.
 3. Use `static_detection/` to upload and analyze image or video files. Use `live_detection/` to run the IP Webcam live camera dashboard.
 
@@ -111,6 +113,8 @@ python model_train_test/test_model.py
 For live laptop webcam testing, run `python model_train_test/realtime_test.py`. The scripts resolve the checkpoint from the project root and dataset, sample image, and output paths from `model_train_test/`, so they can be launched from any working directory.
 
 ## Static crack detection (`static_detection/`)
+
+**Live app:** [https://wallspect.onrender.com/](https://wallspect.onrender.com/)
 
 The static detection app in `static_detection/` uses React with Vite and a FastAPI backend to analyze uploaded images and videos without a live camera feed. It loads `crack_yolov8s_gpu_best.pt` from the project root and lets you:
 
