@@ -1,0 +1,150 @@
+name: CI / CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static-detection:
+    name: Static Detection (React + FastAPI)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with Git LFS checkpoint
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: static_detection/frontend/package-lock.json
+
+      - name: Build static_detection frontend
+        working-directory: static_detection/frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: static_detection/requirements.txt
+
+      - name: Install Python dependencies (CPU PyTorch + headless OpenCV)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install -r static_detection/requirements.txt httpx
+          pip uninstall -y opencv-python
+          pip install opencv-python-headless
+
+      - name: Syntax check and run API tests
+        run: |
+          python -m py_compile static_detection/backend/app.py
+          python -m unittest discover -s static_detection/tests -t . -p "test_*.py" -v
+
+  live-detection:
+    name: Live Detection (React + FastAPI)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: live_detection/frontend/package-lock.json
+
+      - name: Build live_detection frontend
+        working-directory: live_detection/frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: live_detection/requirements.txt
+
+      - name: Install Python dependencies (CPU PyTorch + headless OpenCV)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install -r live_detection/requirements.txt httpx
+          pip uninstall -y opencv-python
+          pip install opencv-python-headless
+
+      - name: Syntax check and run API tests
+        run: |
+          python -m py_compile live_detection/backend/server.py
+          python -m unittest discover -s live_detection/tests -t . -p "test_*.py" -v
+
+  model-scripts:
+    name: Model Scripts Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Compile training and test scripts
+        run: |
+          python -m py_compile model_train_test/train_model.py model_train_test/test_model.py model_train_test/realtime_test.py
+
+  docker-build:
+    name: Docker Build (static_detection)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build static_detection Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: static_detection
+          file: static_detection/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy-render:
+    name: Deploy static_detection to Render
+    needs: [static-detection, docker-build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Deploy Hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL secret is not configured; skipping automated deploy trigger."
+            exit 0
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Triggered Render deployment."
